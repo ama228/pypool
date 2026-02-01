@@ -207,3 +207,29 @@ class TestThreadSafety:
         assert errors == []
         assert pool.stats["total_requests"] == 200
         assert pool.stats["returns"] == 200
+
+
+class TestConnectionContext:
+    def test_basic_usage(self):
+        pool = ConnectionPool(MockConnection, PoolConfig(pool_size=2, max_overflow=0))
+        with pool.connection() as conn:
+            assert isinstance(conn, MockConnection)
+        # connection should be released back
+        assert pool.size == 2
+
+    def test_releases_on_exception(self):
+        pool = ConnectionPool(MockConnection, PoolConfig(pool_size=2, max_overflow=0))
+        with pytest.raises(ValueError):
+            with pool.connection() as conn:
+                raise ValueError("something broke")
+        # should still be released even after exception
+        assert pool.size == 2
+
+    def test_nested_connections(self):
+        pool = ConnectionPool(MockConnection, PoolConfig(pool_size=3, max_overflow=0))
+        with pool.connection() as c1:
+            with pool.connection() as c2:
+                assert c1 is not c2
+                assert pool.size == 1
+            assert pool.size == 2
+        assert pool.size == 3

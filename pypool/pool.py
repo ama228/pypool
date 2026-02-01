@@ -236,6 +236,18 @@ class ConnectionPool:
         except Exception:
             pass
 
+    def connection(self, timeout: float | None = ...) -> "_ConnectionContext":  # type: ignore[assignment]
+        """Context manager that acquires and auto-releases a connection.
+
+        Usage::
+
+            with pool.connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT 1")
+            # conn is automatically released back to the pool
+        """
+        return _ConnectionContext(self, timeout)
+
     def __enter__(self) -> ConnectionPool:
         return self
 
@@ -248,3 +260,23 @@ class ConnectionPool:
             f"overflow={self.overflow_count}, "
             f"config={self._config})"
         )
+
+
+class _ConnectionContext:
+    """Context manager returned by :meth:`ConnectionPool.connection`."""
+
+    __slots__ = ("_pool", "_timeout", "_conn")
+
+    def __init__(self, pool: ConnectionPool, timeout: float | None) -> None:
+        self._pool = pool
+        self._timeout = timeout
+        self._conn: Any = None
+
+    def __enter__(self) -> Any:
+        self._conn = self._pool.acquire(self._timeout)
+        return self._conn
+
+    def __exit__(self, *args: Any) -> None:
+        if self._conn is not None:
+            self._pool.release(self._conn)
+            self._conn = None
